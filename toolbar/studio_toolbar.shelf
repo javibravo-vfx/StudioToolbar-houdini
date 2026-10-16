@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<shelfDocument>
+  <toolshelf name="studio_toolbar" label="Studio Toolbar">
+    <memberTool name="stm_dock_toolbar"/>
+    <memberTool name="stm_open_toolbar"/>
+  </toolshelf>
+  <tool name="stm_dock_toolbar" label="Studio Toolbar" icon="MISC_python">
+    <helpText><![CDATA[Docks Studio Toolbar in a thin strip above the Scene View of the current desktop.
+Then use Windows > Desktops > Save Current Desktop to keep it.]]></helpText>
+    <script scriptType="python"><![CDATA[import studiotoolbar_houdini
+studiotoolbar_houdini.dock()]]></script>
+  </tool>
+  <tool name="stm_open_toolbar" label="Floating" icon="MISC_python">
+    <helpText><![CDATA[Opens Studio Toolbar as a floating window.]]></helpText>
+    <script scriptType="python"><![CDATA[import studiotoolbar_houdini
+studiotoolbar_houdini.show_floating()]]></script>
+  </tool>
+</shelfDocument>

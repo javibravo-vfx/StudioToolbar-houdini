@@ -1,0 +1,6 @@
+{
+    "env": [
+        { "STUDIOTOOLBAR_HOUDINI": "T:/.studio-toolbar/houdini" }
+    ],
+    "path": "$STUDIOTOOLBAR_HOUDINI"
+}

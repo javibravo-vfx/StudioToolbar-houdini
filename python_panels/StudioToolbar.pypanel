@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<pythonPanelDocument>
+  <interface name="studio_toolbar" label="Studio Toolbar" icon="MISC_python" showNetworkNavigationBar="false" help_url="">
+    <script><![CDATA[
+import importlib
+import studiotoolbar_houdini
+
+def onCreateInterface():
+    global _w
+    _w = studiotoolbar_houdini.create_panel()
+    return _w
+
+def onDestroyInterface():
+    try:
+        _w.cleanup()
+    except Exception:
+        pass
+]]></script>
+    <includeInPaneTabMenu menu_position="300" create_separator="false"/>
+    <includeInToolbarMenu menu_position="300" create_separator="false"/>
+    <help><![CDATA[Studio Toolbar — pipeline navigation (Project / Sequence / Shot / Task, versioned open and save, $JOB paths).]]></help>
+  </interface>
+</pythonPanelDocument>
