@@ -16,7 +16,7 @@ Last selection: ~/.studio-toolbar/pipeline_state.ini (shared with Max: keys proj
 import os, re, json, sys, subprocess
 from datetime import datetime
 
-CORE_VERSION = "0.2.0"
+CORE_VERSION = "0.5.1"
 
 # ── Defaults (mirror USER CONFIG in StudioToolbar-max.py) ─────────────────────
 PIPELINE_DEFAULTS = {
@@ -28,23 +28,29 @@ PIPELINE_DEFAULTS = {
     "sub_review":         "2_review",
     "sub_publish":        "3_publish",
     "extra_subs":         "",
-    "task_projects_subs": json.dumps({
-        "1_matchmove": ["footage", "textures"],
+    "task_projects_subs": json.dumps({          # Wanka's (Dec 2026)
+        "1_matchmove": ["textures", "import", "footage"],
         "2_model":     ["textures"],
         "3_retopo":    ["textures"],
         "4_rigging":   ["textures"],
         "5_shaders":   ["textures"],
-        "6_animation": ["textures"],
-        "7_fx":        ["textures", "cache"],
-        "8_lighting":  ["textures", "cache", "import"],
+        "6_animation": ["cache"],
+        "7_fx":        ["cache"],
+        "8_lighting":  ["textures", "hdri", "import", "refes", "cache"],
     }),
     "thumb_subfolder":    "2_review",
-    "thumb_subdir":       "",
-    "snap_inc_maxfile":   True,
+    "thumb_subdir":       "snapshots",
+    "snap_inc_maxfile":   False,
     "snap_inc_shot":      False,
     "snap_inc_task":      False,
     "snap_inc_camera":    True,
     "render_sep":         "_",
+    # Folder filters (like VFX Explorer): comma-separated, wildcards * ? [0-9], case-insensitive,
+    # {project} = the project code. Empty Show = every folder. Sequence Hide = seq_exclude.
+    "seq_show":           "[0-9]*",
+    "shot_show":          "{project}_*",
+    "shot_hide":          "",
+    "plates_folder":      "_input",
 }
 
 DEPT_FOLDER = "3D"     # department folder inside each shot (fixed in the Max toolbar too)
@@ -174,10 +180,24 @@ def pipeline_base(hint_path=None):
     return os.path.normpath(root or "/")
 
 def listdirs(path):
+    """Subfolders, sorted. os.scandir knows what's a folder without asking the disk again
+    for every entry (on a network drive that's one round trip instead of hundreds)."""
     try:
-        return sorted(d for d in os.listdir(path) if os.path.isdir(os.path.join(path, d)))
+        with os.scandir(path) as it:
+            return sorted(e.name for e in it if e.is_dir())
     except Exception:
         return []
+
+def reachable(path, timeout=3.0):
+    """True when path answers within timeout. A dead network drive can block os calls for a
+    minute on Windows, so the check runs in a helper thread and we stop waiting after timeout."""
+    import threading
+    box = {}
+    def probe():
+        try: box["ok"] = os.path.isdir(path)
+        except Exception: box["ok"] = False
+    t = threading.Thread(target=probe, daemon=True); t.start(); t.join(timeout)
+    return bool(box.get("ok"))
 
 def project_dir(project, base=None):
     return os.path.join(base or pipeline_base(), f"{prefix()}{project}")
@@ -207,21 +227,159 @@ def snapshot_dir(project, seq, shot, task, base=None):
     sub = c.get("thumb_subdir", "").strip()
     return os.path.join(d, sub) if d and sub else d
 
-# ── Listing (same filters as the Max toolbar) ─────────────────────────────────
+# ── Folder filters (Pipeline Setup ▸ Project) ─────────────────────────────────
+def patterns(key):
+    """A filter from the config as a list; a missing key uses the default, an empty one = no filter."""
+    v = cfg().get(key)
+    v = PIPELINE_DEFAULTS.get(key, "") if v is None else v
+    return [x.strip() for x in str(v).replace("\n", ",").split(",") if x.strip()]
+
+def match_any(name, pats, project=""):
+    import fnmatch
+    n = name.lower()
+    return any(fnmatch.fnmatchcase(n, p.replace("{project}", project or "").replace("{PROJECT}", project or "").lower())
+               for p in pats)
+
+def filter_dirs(dirs, show, hide, project=""):
+    if show: dirs = [d for d in dirs if match_any(d, show, project)]
+    if hide: dirs = [d for d in dirs if not match_any(d, hide, project)]
+    return dirs
+
+# ── Listing ───────────────────────────────────────────────────────────────────
 def list_projects(base=None):
     pfx = prefix()
     return [d[len(pfx):] for d in listdirs(base or pipeline_base()) if d.startswith(pfx)]
 
 def list_sequences(project, base=None):
+    """Sequence / episode folders: Show (default [0-9]*) minus Hide (seq_exclude: 3D, FOOTAGE…)."""
     if not project: return []
-    excl = seq_exclude()
-    return [d for d in listdirs(project_dir(project, base))
-            if d.upper() not in excl and d[:1].isdigit()]
+    dirs = [d for d in listdirs(project_dir(project, base)) if not d.startswith(".")]
+    return filter_dirs(dirs, patterns("seq_show"), patterns("seq_exclude") + patterns("seq_hide"), project)
 
 def list_shots(project, seq, base=None):
+    """Shot folders: Show (default {project}_*) minus Hide."""
     if not (project and seq): return []
-    return [d for d in listdirs(os.path.join(project_dir(project, base), seq))
-            if d.startswith(f"{project}_")]
+    dirs = [d for d in listdirs(os.path.join(project_dir(project, base), seq)) if not d.startswith(".")]
+    return filter_dirs(dirs, patterns("shot_show"), patterns("shot_hide"), project)
+
+# ── Departments (Pipeline Setup ▸ Departments) ────────────────────────────────
+# Folders at the 3D level of each shot. Like VFX Explorer, each one either has tasks
+# (Dept/<task>/<folders>) or goes straight to its folders (Comp/1_projects…).
+# 3D keeps its tasks and folders in the classic keys (tasks, sub_*, task_projects_subs) so
+# every toolbar reads them as before; the others are stored in "departments":
+#   [{"name": "3D", "has_tasks": true},
+#    {"name": "Comp", "has_tasks": false, "folders": [...], "master": "1_projects", "inner": [...]},
+#    {"name": "FX2", "has_tasks": true, "folders": [...], "master": "1_projects", "tasks": [["1_sim", ["cache"]], ...]}]
+# "master" is the scenes / scripts folder (ticked in the Setup); 3D's is sub_projects.
+DEFAULT_DEPARTMENTS = [
+    {"name": DEPT_FOLDER, "has_tasks": True},
+    {"name": "Comp", "has_tasks": False, "folders": ["0_assets", "1_projects", "2_prerenders", "3_review", "4_publish"]},
+    {"name": "DMP",  "has_tasks": False, "folders": ["1_projects", "2_review", "3_publish"]},
+]
+DEFAULT_STAGES = ["1_projects", "2_review", "3_publish"]
+
+def _subs_of(c):
+    subs = [c.get(k, "").strip() for k in ("sub_projects", "sub_review", "sub_publish") if c.get(k, "").strip()]
+    return subs + [v.strip() for v in str(c.get("extra_subs", "")).split(",") if v.strip()]
+
+def _psubs_of(c):
+    raw = c.get("task_projects_subs", "")
+    try:
+        m = json.loads(raw) if isinstance(raw, str) and raw else (raw or {})
+        return {str(k): [str(x) for x in v] for k, v in m.items()}
+    except Exception:
+        return {}
+
+def master_of(folders, master=None):
+    """The scenes / scripts folder: the ticked one, else the first named …project…, else the first."""
+    folders = list(folders or [])
+    if master and any(f.lower() == str(master).lower() for f in folders):
+        return next(f for f in folders if f.lower() == str(master).lower())
+    return next((f for f in folders if "project" in f.lower()), folders[0] if folders else None)
+
+def departments(c=None):
+    """[{name, has_tasks, folders, master, tasks: [(task, [subfolders inside its master folder])]}] in Setup order.
+    3D is always there, with its tasks / folders from the classic keys."""
+    c = cfg() if c is None else c
+    raw = c.get("departments") or c.get("nuke_depts")
+    items = None
+    if raw:
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(data, dict):                          # 0.5: {"Comp": [folders]}
+                items = [{"name": k, "has_tasks": False, "folders": list(v)} for k, v in data.items()]
+            elif isinstance(data, list):
+                items = [dict(d) for d in data if isinstance(d, dict) and str(d.get("name", "")).strip()]
+        except Exception:
+            items = None
+    if not items:
+        items = [dict(d) for d in DEFAULT_DEPARTMENTS]
+    out, seen = [], set()
+    for d in items:
+        name = str(d["name"]).strip()
+        if name.lower() in seen: continue
+        seen.add(name.lower())
+        if name.lower() == DEPT_FOLDER.lower():
+            out.append(_three_d(c))
+        elif d.get("has_tasks"):
+            folders = [str(x) for x in d.get("folders") or DEFAULT_STAGES]
+            out.append({"name": name, "has_tasks": True, "folders": folders, "master": master_of(folders, d.get("master")),
+                        "tasks": [(str(t[0]), [str(x) for x in t[1]]) for t in d.get("tasks", []) if t]})
+        else:
+            folders = [str(x) for x in d.get("folders", DEFAULT_STAGES)]
+            out.append({"name": name, "has_tasks": False, "folders": folders, "master": master_of(folders, d.get("master")),
+                        "inner": [str(x) for x in d.get("inner", [])], "tasks": []})
+    if DEPT_FOLDER.lower() not in seen:
+        out.insert(0, _three_d(c))
+    return out
+
+def _three_d(c):
+    psubs = _psubs_of(c)
+    tasks = [t.strip() for t in str(c.get("tasks", "")).split(",") if t.strip()]
+    folders = _subs_of(c) or list(DEFAULT_STAGES)
+    return {"name": DEPT_FOLDER, "has_tasks": True, "folders": folders,
+            "master": (c.get("sub_projects") or "").strip() or folders[0],
+            "tasks": [(t, psubs.get(t, ["textures"])) for t in tasks]}
+
+def department(name, c=None):
+    return next((d for d in departments(c) if d["name"].lower() == str(name or "").lower()), None)
+
+def create_dept(project, seq, shot, dept, base=None):
+    """A department without tasks: its folders, and the inner folders inside its master."""
+    sd = shot_dir(project, seq, shot, base)
+    if not sd: return None
+    d = department(dept) or {"folders": [], "master": None, "inner": []}
+    dd = os.path.join(sd, dept)
+    os.makedirs(dd, exist_ok=True)
+    for f in d.get("folders", []):
+        os.makedirs(os.path.join(dd, f), exist_ok=True)
+    if d.get("master"):
+        for x in d.get("inner", []):
+            os.makedirs(os.path.join(dd, d["master"], x), exist_ok=True)
+    return dd
+
+def create_dept_task(project, seq, shot, dept, task, base=None):
+    """Dept/<task>/<1st folder>/<inner…> + the other folders (any department with tasks)."""
+    if str(dept).lower() == DEPT_FOLDER.lower():
+        return create_task(project, seq, shot, task, base)
+    d = department(dept)
+    sd = shot_dir(project, seq, shot, base)
+    if not (d and sd and task): return None
+    td = os.path.join(sd, dept, task)
+    folders = d["folders"] or list(DEFAULT_STAGES)
+    master = d.get("master") or folders[0]
+    inner = dict(d["tasks"]).get(task, [])
+    for x in inner or [""]:
+        os.makedirs(os.path.join(td, master, x) if x else os.path.join(td, master), exist_ok=True)
+    for f in folders:
+        os.makedirs(os.path.join(td, f), exist_ok=True)
+    return td
+
+def plates_rel():
+    """Plates folder inside each shot (Pipeline Setup ▸ Departments)."""
+    c = cfg()
+    v = c.get("plates_folder") or PIPELINE_DEFAULTS["plates_folder"]
+    return "/".join(x for x in str(v).replace("\\", "/").split("/") if x.strip())
 
 def list_tasks(project, seq, shot, base=None):
     sd = shot_dir(project, seq, shot, base)

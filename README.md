@@ -33,7 +33,7 @@ e.g.  T:\VFX-MOR\010\MOR_010_0010\3D\7_fx\1_projects\MOR_010_0010_fx_v003.hiplc
 | **SHOT NAME** | Names renders after the dropdowns instead of the .hip. |
 | **RESET** | Removes the `$STM_*` variables; `$JOB` stays on the project. |
 | **Status** | Last action, fixed width · click for the history (click a line to copy its path). |
-| **⚙** | Pipeline Setup, shared with Max, Maya and Blender. |
+| **⚙** | Pipeline Setup (Project · Departments · Tasks · Output), shared with Max, Maya, Blender and Nuke. |
 
 ### PATHS
 
@@ -107,7 +107,7 @@ python_panels/StudioToolbar.pypanel      Python Panel (pane tab)
 toolbar/studio_toolbar.shelf             shelf: dock + floating
 scripts/python/studiotoolbar_houdini.py  toolbar, docking, PATHS, SET RENDER
 scripts/python/stm_pipeline.py           shared pipeline rules (same module as Maya / Blender)
-scripts/python/stm_qt.py                 shared Qt look + Pipeline Setup dialog (same as Maya)
+scripts/python/stm_qt.py                 shared Qt look + Pipeline Setup dialog (same in every toolbar)
 dev/test_houdini.py                      tests without Houdini: fake hou + real PySide6
 dev/make_tree.py                         fake pipeline folder tree for the tests
 ```

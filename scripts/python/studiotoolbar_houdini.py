@@ -43,7 +43,7 @@ _add_core_path()
 import stm_pipeline as P
 import stm_qt as Q
 
-VERSION  = "0.4.0"
+VERSION  = "0.5.0"
 HIP_EXTS = (".hip", ".hiplc", ".hipnc")
 STATUS_WIDEST = "Render set · 12 nodes (selected)"     # sets the status width
 
