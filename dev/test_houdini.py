@@ -93,6 +93,7 @@ QtWidgets.QMessageBox.question = staticmethod(lambda *a, **k: QtWidgets.QMessage
 QtWidgets.QMessageBox.exec = lambda self: QtWidgets.QMessageBox.Ok
 
 import studiotoolbar_houdini as S
+import stm_pipeline as _P; _P.PIPELINE_DEFAULTS["project_prefix"] = "VFX-"   # the test tree uses Wanka's prefix
 P, Q = S.P, S.Q
 ok = 0
 def check(c, msg):
@@ -107,7 +108,8 @@ for scr in shelf.iter("script"):
         check(callable(getattr(S, fn, None)), f"shelf calls missing function {fn}")
 
 w = S.create_panel(); w.resize(1500, 34); w.show(); app.processEvents()
-check(w.project_cb.count() == 3 and w.shot_cb.count() == 3, "dropdowns filled")
+check(w.project_cb.count() == 3 and w.shot_cb.count() == 4, "dropdowns filled")
+check("notashot" in [w.shot_cb.itemText(i) for i in range(w.shot_cb.count())], "default filters list every folder")
 check(VARS["JOB"] == f"{root}/VFX-MOR/3D".replace("\\", "/"), ("project sets $JOB to 3D", VARS.get("JOB")))
 
 # project without 3D → asks, creates, sets JOB
