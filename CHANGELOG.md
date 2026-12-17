@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.4
+- **Lighting tasks get a `lightrig` folder**: `8_lighting/1_projects/` is now created with `textures, hdri, lightrig,
+  import, refs, cache` — Light Rig (3ds Max) keeps each shot's lighting setup there, so it stays with the shot.
+  A setup you already use gets `lightrig` added once to every task with *light* in its name (after `hdri`);
+  nothing else in your folders changes (pipeline core 0.6.2)
+- **New task folders** (defaults and Pipeline Setup ▸ Load example; tasks themselves unchanged):
+  `1_matchmove` footage, scan, undistort, import · `2_model` textures, import, refs · `3_retopo` none ·
+  `4_rigging` import · `5_shaders` textures, refs · `6_animation` cache, import · `7_fx` textures, cache ·
+  `8_lighting` textures, hdri, lightrig, import, refs, cache. A setup you already saved keeps its folders
+  (only `lightrig` is added); Load example brings the new ones
+
 ## 0.5.3
 - **Factory defaults = the Load example structure**: departments in the order 3D · DMP · Comp and the
   folders inside each task: 1_matchmove textures, import, footage · 2–5 textures · 6_animation cache ·
